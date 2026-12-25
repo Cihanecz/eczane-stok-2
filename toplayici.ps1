@@ -1302,8 +1302,8 @@ function AsamaSepet([string]$j) {
   if ($bek.Count) { Log ("Sepet: {0} istek" -f $bek.Count) }
   foreach ($g in ($bek | Group-Object depo)) {
     $kal = @($g.Group | ForEach-Object { [ordered]@{ id = $_.id; barkod = $_.barkod; adet = [int]$_.adet; a = $_.a; m = $_.m; ad = $_.ad } })
-    if ($g.Name -eq "as") { try { $r = SepetAS $kal; foreach ($k in $kal) { $sonuclar[$k.id] = $r[$k.id] } } catch { foreach ($k in $kal) { $sonuclar[$k.id] = @{ tamam = $false; mesaj = "AS: " + $_.Exception.Message } } }; Log ("  AS: {0} kalem" -f $kal.Count); continue }
-    if ($g.Name -notin @("bek","sn")) { foreach ($k in $kal) { $sonuclar[$k.id] = @{ tamam = $false; mesaj = "Bu depo için sepete ekleme henüz yok" } }; continue }
+    # Eczane 2: Selçuk da eklenti üzerinden (açık Chrome oturumu); buradan ayrı giriş yapılmaz, site kabul etmiyor
+    if ($g.Name -notin @("as","bek","sn")) { foreach ($k in $kal) { $sonuclar[$k.id] = @{ tamam = $false; mesaj = "Bu depo için sepete ekleme henüz yok" } }; continue }
     $r = SepetKopru $g.Name $kal
     Log ("  {0}: {1} {2}" -f $DEPOLAR[$g.Name].ad, $r.durum, $r.mesaj)
     foreach ($k in $kal) {

@@ -1,7 +1,7 @@
-// Eczane Stok - Depo Köprüsü: AS / Selçuk (webdepo) sekmesinde çalışır. SADECE OKUR.
+// Eczane Stok - Depo Köprüsü: AS / Selçuk (webdepo) sekmesinde çalışır. Okur; yalnız istenince SEPETE ekler, siparişi tamamlamaz.
 // Sitenin kendi akışıyla (GetUrunler -> GetIlacDetay) tarayıcı oturumundan sorgular;
 // toplayıcı artık doğrudan sunucudan istek atmaz, bu yüzden "robot değilim" (captcha) çıkmaz.
-// Sepete ekleme / sipariş YOK. Host'a göre (asecza / selcuk) göreli adres kullanır.
+// Host'a göre (asecza / selcuk) göreli adres kullanır.
 (() => {
   if (window.__ezAsKopru) return;
   window.__ezAsKopru = true;
@@ -107,6 +107,44 @@
     return { durum: "ok", u: out };
   }
 
+  // ---- SEPETE EKLE: eskiden toplayici.ps1 ayrı bir girişle yapıyordu (SepetAS), site o girişi kabul etmiyor. Aynı adımlar, eczacının açık oturumunda.
+  const yz = v => v === undefined || v === null ? "" : String(v);
+  async function sepeteEkle(k) {
+    const iz = "ezSepet_" + k.id;      // aynı istek ikinci kez gelirse (sekme yarıda yenilendiyse) yeniden EKLENMEZ
+    if (sessionStorage.getItem(iz)) return { tamam: false, mesaj: "ekleme yarıda kaldı, Selçuk sepetini kontrol edin" };
+    const u = await urunAra(k.barkod); if (u.durum !== "ok") return { dur: u.durum, tamam: false, mesaj: u.mesaj || "" };
+    const e = (u.liste || [])[0]; if (!e) return { tamam: false, mesaj: "Selçuk'ta ürün bulunamadı" };
+    await bekle(600);
+    const dd = await urunDetay(e); if (dd.durum !== "ok") return { dur: dd.durum, tamam: false, mesaj: dd.mesaj || "" };
+    const kamp = (dd.obj && dd.obj.kampanyalar) || []; if (!kamp.length) return { tamam: false, mesaj: "Selçuk ürün kartı okunamadı" };
+    const c = kamp.find(x => (x.miktar || []).some((a, i) => +a === +k.a && +(x.mf || [])[i] === +k.m)) || kamp[0];
+    const govde = { action: "GetSubeler", kod: yz(c.ilacKodu || e.kodu), miktar: yz(k.adet), satisSekli: yz(c.satisSekli), etiketFiyati: (+c.etiketFiyati || 0).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }), ILACTIP: yz(e.ILACTIP), tip: yz(c.tip), miad: c.miad ? yz(c.miad) : "undefined", onerilenFiyat: "", ekstraMf: "", ekstraIskonto: "", siparisNotu: "" };
+    const gonder = async () => { await bekle(600); return await jsonAl(await post("/Ilac/IlacGetir-ajax.aspx", govde)); };
+    sessionStorage.setItem(iz, "1");
+    const r = await gonder(); if (r.durum !== "ok") return { dur: r.durum, tamam: false, mesaj: r.mesaj || "" };
+    if (r.j.hataId !== 0) return { tamam: false, mesaj: "Selçuk: " + yz(r.j.hataStr) };
+    const sb = [].concat(r.j.obj || []).filter(Boolean);
+    if (!sb.length) return { tamam: true, mesaj: "" };
+    if (sb.length === 1 && yz(sb[0].kendiCep) === "1") {
+      govde.action = "SiparisEkle"; govde.miktar = yz(sb[0].karsilanacak); govde.depoId = yz(sb[0].cepSube);
+      const r2 = await gonder(); if (r2.durum !== "ok") return { dur: r2.durum, tamam: false, mesaj: r2.mesaj || "" };
+      return r2.j.hataId === 0 ? { tamam: true, mesaj: "" } : { tamam: false, mesaj: "Selçuk: " + yz(r2.j.hataStr) };
+    }
+    return { tamam: false, mesaj: "Selçuk şube seçimi istiyor (ana şubede yeterli stok yok), Selçuk ekranından ekleyin" };
+  }
+  async function sepet(kalemler) {
+    const sonuc = {}; const dogrulama = "Selçuk 'robot değilim' doğrulaması istiyor, Selçuk sekmesinde geçin";
+    if (dogrulamaVar(document.title)) return { durum: "dogrulama", mesaj: dogrulama, sonuc };
+    if (girisSayfasi()) return { durum: "giris", sonuc };
+    await isit();
+    for (const k of kalemler) {
+      let s; try { s = await sepeteEkle(k); } catch (e) { s = { tamam: false, mesaj: "Selçuk: " + String((e && e.message) || e) }; }
+      if (s.dur === "giris" || s.dur === "dogrulama") return { durum: s.dur, mesaj: s.dur === "dogrulama" ? dogrulama : "", sonuc };   // kalanlar denenmez
+      sonuc[k.id] = { tamam: s.tamam, mesaj: s.mesaj }; await bekle(600);
+    }
+    return { durum: "ok", sonuc };
+  }
+
   // ---- GİRİŞ: oturum düşmüşse kayıtlı bilgiyle giriş formunu doldurur (yalnızca form doldurma)
   function giris(g) {
     const sifre = document.querySelector('input[type="password"]');
@@ -129,6 +167,7 @@
 
   chrome.runtime.onMessage.addListener((m, _s, cevap) => {
     if (m.tip === "araq" && m.depo === "as") { araQ(m.q).then(cevap, e => cevap({ durum: "hata", mesaj: String(e) })); return true; }
+    if (m.tip === "sepet" && m.depo === "as") { sepet(m.kalemler).then(cevap, e => cevap({ durum: "hata", mesaj: String(e) })); return true; }
     if (m.tip === "ara" && m.depo === "as") { ara(m.barkodlar).then(cevap, e => cevap({ durum: "hata", mesaj: String(e) })); return true; }
     if (m.tip === "giris") { cevap({ tamam: giris(m.giris) }); return false; }
   });
