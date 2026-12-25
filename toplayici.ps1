@@ -1178,8 +1178,8 @@ function SepetKopru([string]$depo, $kalemler) {
   $sonuc = $null; $durum = "eklenti_yok"; $mesaj = ""
   try { $l = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 47812); $l.Start() } catch { return @{ durum = "hata"; mesaj = "port meşgul" } }
   try {
-    $bas = Get-Date; $verildi = $false
-    while (((Get-Date) - $bas).TotalSeconds -lt $(if ($verildi) { 240 } else { 75 })) {
+    $bas = Get-Date; $verildi = $false; $no = [guid]::NewGuid().ToString("N"); $sure = [math]::Min(240, 60 + 30 * @($kalemler).Count)   # tek ilaç kuyruğu 4 dk tıkamasın
+    while (((Get-Date) - $bas).TotalSeconds -lt $(if ($verildi) { $sure } else { 75 })) {
       if (-not $l.Pending()) { Start-Sleep -Milliseconds 200; continue }
       $c = $l.AcceptTcpClient()
       try {
@@ -1187,17 +1187,19 @@ function SepetKopru([string]$depo, $kalemler) {
         $r = HttpOku $st; if (-not $r) { continue }
         if ($r.satir -match '^GET /is') {
           if ($verildi) { HttpYaz $st 200 '{}'; continue }
-          HttpYaz $st 200 (ConvertTo-Json ([ordered]@{ tip = "sepet"; depo = $depo; kalemler = @($kalemler) }) -Compress -Depth 5)
+          HttpYaz $st 200 (ConvertTo-Json ([ordered]@{ tip = "sepet"; no = $no; depo = $depo; kalemler = @($kalemler) }) -Compress -Depth 5)
           $verildi = $true; $bas = Get-Date
         } elseif ($r.satir -match '^POST /sonuc') {
           HttpYaz $st 200 '{"tamam":true}'
           $o = $r.govde | ConvertFrom-Json
+          if (-not $verildi -or ("$($o.no)" -and "$($o.no)" -ne $no)) { Log "  geç gelen eski cevap atlandı"; continue }   # başka isteğin cevabı bu ilaca yazılmasın
           $durum = "$($o.durum)"; $mesaj = "$($o.mesaj)"; $sonuc = $o.sonuc
           break
         } else { HttpYaz $st 404 '{}' }
       } catch { } finally { $c.Close() }
     }
   } finally { $l.Stop() }
+  if ($verildi -and $durum -eq "eklenti_yok") { $durum = "hata"; $mesaj = "depo sitesi zamanında cevap vermedi, sepeti kontrol edin" }
   @{ durum = $durum; mesaj = $mesaj; sonuc = $sonuc }
 }
 # AS: sitenin kendi akışı — ürün kartı (GetIlacDetay) → GetSubeler. Ana şube karşılıyorsa GetSubeler ürünü sepete ekler;

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Eczane Stok - Depo Köprüsü",
-  "version": "1.7.2",
+  "version": "1.7.3",
   "description": "Açık depo sekmelerinden (AS/Selçuk, Sancak, BEK) fiyat ve MF bilgisini okuyup Eczane Stok toplayıcısına verir. İstenince sepete ekler; siparişi tamamlamaz.",
   "permissions": [
     "alarms",

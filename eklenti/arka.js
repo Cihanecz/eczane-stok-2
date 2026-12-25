@@ -27,6 +27,8 @@ chrome.alarms.onAlarm.addListener(hizliDongu);
 // hizliDongu() ilk çağrısı dosya sonunda (tüm const/let tanımları yüklendikten sonra) — başlangıç TDZ hatası olmasın
 
 const bekle = ms => new Promise(r => setTimeout(r, ms));
+// Depo sekmelerinin beklemesi burada sayılır (gizli sekmede zamanlayıcı yavaşlar, burada yavaşlamaz)
+chrome.runtime.onMessage.addListener((m, _s, cevap) => { if (!m || m.tip !== "bekle") return; setTimeout(() => cevap(1), Math.min(+m.ms || 0, 20000)); return true; });
 
 async function isAl() {
   try {
@@ -139,7 +141,7 @@ async function sepetYokla() {
         if (c || depo !== "bek" || yenilendi) break;
         yenilendi = true; await chrome.tabs.reload(sekme.id); await yuklenmesiniBekle(sekme.id); await bekle(8000);
       }
-      try { await fetch(SEPET + "/sonuc", { method: "POST", body: JSON.stringify(c || { durum: "hata", mesaj: "depo sekmesi cevap vermedi" }) }); } catch { }
+      try { await fetch(SEPET + "/sonuc", { method: "POST", body: JSON.stringify({ ...(c || { durum: "hata", mesaj: "depo sekmesi cevap vermedi" }), no: is.no || "" }) }); } catch { }
     }
   } finally { sepetCalisiyor = false; }
 }

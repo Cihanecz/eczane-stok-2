@@ -4668,7 +4668,7 @@ $("#sepetFormu").addEventListener("submit", async e => {
   $("#sepetPerde").classList.add("gizli"); sepeteUcur();
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2,6);
   const sip = SEPET_ORDER; SEPET_ORDER = null;
-  SEPET_IZ.set(id, { s:{...s, kat}, t:Date.now(), m:`🛒 ${DEPO_AD[s.depo]} sepetine gönderildi: ${kacis(s.ad)} <small style="color:var(--soluk)">sen devam et</small>` }); sepetIzCiz();
+  SEPET_IZ.set(id, { s:{...s, kat}, t:Date.now(), m:`⏳ ${DEPO_AD[s.depo]} sepetine ekleniyor: ${kacis(s.ad)} <small style="color:var(--soluk)">✓ çıkınca eklenmiş olur, sen devam et</small>` }); sepetIzCiz();
   try {
     if(!(await oturumKontrol())){ SEPET_IZ.delete(id); return sepetIzCiz(); }
     await sepetIstekEkle([{ id, depo:s.depo, barkod:s.barkod, ad:s.ad, a:s.a, m:s.m, kat, adet:s.a*kat, durum:"bekliyor", zaman:new Date().toISOString(), ...(sip?{sip}:{}) }]);

@@ -5,7 +5,8 @@
 (() => {
   if (window.__ezAsKopru) return;
   window.__ezAsKopru = true;
-  const bekle = ms => new Promise(r => setTimeout(r, ms));
+  // Chrome arkada duran sekmenin zamanlayıcısını dakikada bire kadar yavaşlatır; süreyi yavaşlatılmayan arka plan tutar
+  const bekle = ms => new Promise(r => { setTimeout(r, ms); try { chrome.runtime.sendMessage({ tip: "bekle", ms }).then(v => { if (v) r(); }, () => { }); } catch { } });
   const temizle = b => String(b).replace(/^0(\d{13})$/, "$1");
 
   function dogrulamaVar(txt) {
