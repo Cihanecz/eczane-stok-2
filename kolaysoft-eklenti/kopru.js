@@ -81,7 +81,7 @@
       const map = tampon[yon], ids = Object.keys(map); if (!ids.length) continue;
       const anahtar = "muh_ham_" + yon, birlesik = {};
       try { const s = await supaOku(anahtar); if (s) { for (const o of JSON.parse(s)) { const id = uuidDeger(o); if (id) birlesik[id] = o; } } }
-      catch (e) { sonDurum = "okuma hatası: " + e.message; panelCiz(); }
+      catch (e) { sonDurum = "⚠ okuma hatası, eski faturalar korunsun diye yazılmadı: " + e.message; panelCiz(); return; }
       for (const id of ids) birlesik[id] = map[id];
       const dizi = Object.values(birlesik);
       try { await supaYaz(anahtar, JSON.stringify(dizi)); sayac[yon] = dizi.length; }

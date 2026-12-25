@@ -1,54 +1,60 @@
-// Kolaysoft Köprüsü - ARKA PLAN (otomatik tarama)
-// Chrome açık olduğu sürece her 30 dk'da bir, arka planda (pinned, pasif) bir Kolaysoft
-// sekmesinde Giden / Gelen / e-Arşiv listelerini açar. İçerik betiği (kopru.js) o an
-// yüklenen faturaları Supabase'e aktarır. Burada hiçbir şey yazılmaz/kesilmez; sadece
-// doğru sayfalar açılır. Kolaysoft oturumu kapalıysa (login ekranı) sessizce geçer.
-const SURE_DK = 30;
+// Kolaysoft Köprüsü - ARKA PLAN (günde BİR kez)
+// Her gün Chrome açıldıktan birkaç dakika sonra kendi sekmesini arka planda açar, Giden / Gelen /
+// e-Arşiv listelerine bakar ve sekmeyi KAPATIR (1-2 dakika). O gün bir daha açmaz.
+// Kolaysoft oturumu kapalıysa hemen kapatır, ertesi güne kadar yeniden denemez.
+// Yalnız kendi açtığı sekmeyi kapatır; kullanıcının Kolaysoft sekmelerine dokunmaz.
 const SAYFALAR = [
   "https://portal.eczacikartfatura.com/accounting/eInvoiceOutbox#ksauto",
   "https://portal.eczacikartfatura.com/accounting/eInvoiceInbox#ksauto",
   "https://portal.eczacikartfatura.com/accounting/eAInvoice#ksauto"
 ];
+const SAYFA_SN = 16;                       // liste gelsin + fatura programa yazılsın
 const bekle = ms => new Promise(r => setTimeout(r, ms));
+const bugun = () => { const d = new Date(); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); };
 
-function kur() { chrome.alarms.create("ks-tara", { periodInMinutes: SURE_DK, delayInMinutes: 1 }); }
+function kur() { chrome.alarms.create("ks-tara", { periodInMinutes: 30, delayInMinutes: 3 }); }  // yalnız "bugün bakıldı mı" sorusu
 chrome.runtime.onInstalled.addListener(kur);
 chrome.runtime.onStartup.addListener(kur);
-chrome.alarms.onAlarm.addListener(a => { if (a.name === "ks-tara") tara(); });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === "ks-tara") gunluk(); });
 
-let tabId = null, calisiyor = false;
+let calisiyor = false;
 
-async function sekme() {
-  // MV3 servis worker belleği sıfırlıyor -> tabId'ye güvenme, canlı sekmelerden bul.
-  // Köprünün açtığı sekmeler sabitlenmiş (pinned) Kolaysoft sekmeleridir.
-  let acik = [];
-  try { acik = await chrome.tabs.query({ url: "https://portal.eczacikartfatura.com/*" }); } catch (e) { acik = []; }
-  const bizim = acik.filter(t => t.pinned);
-  if (bizim.length) {
-    const tut = bizim[0];
-    const fazla = bizim.slice(1).map(t => t.id);   // 1 taneden fazlasını kapat (birikmeyi temizler)
-    if (fazla.length) { try { await chrome.tabs.remove(fazla); } catch (e) {} }
-    tabId = tut.id; return tut;
-  }
-  const t = await chrome.tabs.create({ url: SAYFALAR[0], active: false, pinned: true });
-  tabId = t.id; return t;
+// yarıda kalmış (Chrome arka planı durdurmuş) taramanın sekmesi açık kaldıysa kapat
+async function artikKapat() {
+  const { ks_sekme } = await chrome.storage.local.get("ks_sekme");
+  if (ks_sekme == null) return;
+  try { const t = await chrome.tabs.get(ks_sekme); if ((t.url || "").startsWith("https://portal.eczacikartfatura.com/") && !t.active) await chrome.tabs.remove(ks_sekme); } catch (e) { /* zaten kapalı */ }
+  await chrome.storage.local.remove("ks_sekme");
 }
 async function yuklenmesiniBekle(id, sn = 40) {
   for (let i = 0; i < sn * 2; i++) {
     await bekle(500);
-    try { const t = await chrome.tabs.get(id); if (t.status === "complete") return; } catch (e) { return; }
+    const t = await chrome.tabs.get(id);   // sekmeyi kullanıcı kapattıysa hata verir, tarama biter
+    if (t.status === "complete") return t;
   }
+  return chrome.tabs.get(id);
 }
-async function tara() {
+async function gunluk() {
   if (calisiyor) return; calisiyor = true;
+  let id = null;
   try {
-    const t = await sekme();
-    for (const url of SAYFALAR) {
-      try {
-        await chrome.tabs.update(t.id, { url, active: false });
-        await yuklenmesiniBekle(t.id);
-        await bekle(9000); // SPA liste çekimi + "Son 6 Ay" oto-tık + köprü aktarımı için süre
-      } catch (e) { /* sekme kapanmış olabilir */ }
+    await artikKapat();
+    const { ks_gun } = await chrome.storage.local.get("ks_gun");
+    if (ks_gun === bugun()) return;
+    await chrome.storage.local.set({ ks_gun: bugun() });          // önce yaz: ne olursa olsun günde tek deneme
+    const t = await chrome.tabs.create({ url: SAYFALAR[0], active: false });
+    id = t.id; await chrome.storage.local.set({ ks_sekme: id });
+    for (let i = 0; i < SAYFALAR.length; i++) {
+      if (i) await chrome.tabs.update(id, { url: SAYFALAR[i] });
+      await yuklenmesiniBekle(id);
+      await bekle(4000);
+      const s = await chrome.tabs.get(id);
+      if (!/\/accounting\//i.test(s.url || "")) break;            // giriş ekranına atmış: oturum kapalı
+      for (let k = 0; k < SAYFA_SN - 4; k++) { await bekle(1000); await chrome.tabs.get(id); }
     }
-  } finally { calisiyor = false; }
+  } catch (e) { /* sekme kapatılmış ya da internet yok: yarın yeniden */ }
+  finally {
+    if (id != null) { try { await chrome.tabs.remove(id); } catch (e) {} try { await chrome.storage.local.remove("ks_sekme"); } catch (e) {} }
+    calisiyor = false;
+  }
 }

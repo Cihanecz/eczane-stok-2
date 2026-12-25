@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Kolaysoft Köprüsü - İstiklal Muhasebe",
-  "version": "1.1.1",
-  "description": "Kolaysoft EczacıKart portalından gelen/giden/e-arşiv faturalarını OKUR ve İstiklal Muhasebe'ye (Supabase) aktarır. Chrome açıkken 30 dk'da bir arka planda otomatik çeker. Sadece okur: fatura kesmez/göndermez.",
+  "version": "1.2.0",
+  "description": "Kolaysoft EczacıKart portalından gelen/giden/e-arşiv faturalarını OKUR ve İstiklal Muhasebe'ye (Supabase) aktarır. Günde bir kez arka planda bakar, sekmesini kendisi kapatır. Sadece okur: fatura kesmez/göndermez.",
   "permissions": ["storage", "alarms", "tabs"],
   "host_permissions": [
     "https://portal.eczacikartfatura.com/*",
