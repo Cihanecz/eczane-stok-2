@@ -44,11 +44,24 @@ const DEPO = {
   sn:  { desen: "https://eticaret.sancakecza.com.tr/*", adres: "https://eticaret.sancakecza.com.tr/" },
   bek: { desen: "https://esube.bek.org.tr/*",           adres: "https://esube.bek.org.tr/irj/portal/" },
 };
-async function depoSekmesi(depo, adres) {
-  const d = DEPO[depo] || DEPO.sn;
-  let t = await chrome.tabs.query({ url: d.desen });
-  if (t.length) return t[0];
-  const yeni = await chrome.tabs.create({ url: adres || d.adres, active: false, pinned: true });
+// Her depo için TEK sabit sekme (sol üstteki küçük kare): bir kez açılır, hep o kullanılır.
+const sekmeSozu = {};
+function depoSekmesi(depo, adres) {     // aynı anda iki iş isterse ikisi de aynı sekmeyi bekler
+  return sekmeSozu[depo] || (sekmeSozu[depo] = sekmeBul(depo, adres).finally(() => { delete sekmeSozu[depo]; }));
+}
+async function sekmeBul(depo, adres) {
+  const d = DEPO[depo] || DEPO.sn, ad = "sekme_" + depo;
+  const t = await chrome.tabs.query({ url: d.desen });
+  if (t.length) {
+    const sabit = t.filter(x => x.pinned), sec = sabit[0] || t[0];
+    const fazla = sabit.filter(x => x.id !== sec.id && !x.active).map(x => x.id);   // yalnız bizim açtığımız fazlalıklar; eczacının kendi sekmesine dokunulmaz
+    if (fazla.length) { try { await chrome.tabs.remove(fazla); } catch { } }
+    return sec;
+  }
+  // site başka adrese (giriş sayfası gibi) attıysa yeni sekme açma, daha önce açtığını geri götür
+  let eski = null; try { const id = (await chrome.storage.session.get(ad))[ad]; if (id != null) eski = await chrome.tabs.get(id); } catch { }
+  const yeni = eski && eski.pinned ? await chrome.tabs.update(eski.id, { url: adres || d.adres }) : await chrome.tabs.create({ url: adres || d.adres, active: false, pinned: true });
+  try { await chrome.storage.session.set({ [ad]: yeni.id }); } catch { }
   await yuklenmesiniBekle(yeni.id);
   if (depo === "bek") await bekle(6000);           // BEK uygulaması çerçevede geç açılır
   return await chrome.tabs.get(yeni.id);
@@ -133,7 +146,7 @@ async function sepetYokla() {
 
 // ---- "Depolarda ara" işleri (sitedeki arama; toplayıcı 127.0.0.1:47813'te açar). Sadece arar ve okur.
 const ARA = "http://127.0.0.1:47813";
-let araCalisiyor = false;
+let araCalisiyor = false, araSayi = 0;
 async function araYokla() {
   if (araCalisiyor) return;
   araCalisiyor = true;
@@ -146,7 +159,8 @@ async function araYokla() {
     }
   } finally { araCalisiyor = false; }
 }
-async function araIsi(is) {
+async function araIsi(is) { araSayi++; try { await araIsiYap(is); } finally { araSayi--; } }
+async function araIsiYap(is) {
   let c = null, sekme = null, yenilendi = false, girisDenendi = false;
   try {
     for (let deneme = 0; deneme < 3; deneme++) {
@@ -163,6 +177,24 @@ async function araIsi(is) {
   govde.no = is.no || "";
   try { await fetch(ARA + "/sonuc", { method: "POST", body: JSON.stringify(govde) }); } catch { }
 }
+
+// ---- Kendini yenileme: eczane bilgisayarına yeni dosyalar inince (guncelle.ps1) eklenti bir kez yeniden başlar, elle ↻ gerekmez.
+let yeniSurum = "", yeniZaman = 0;
+async function surumBak() {
+  try {
+    const m = JSON.parse(await (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).text());
+    if (!m.version || m.version === chrome.runtime.getManifest().version) { yeniSurum = ""; return; }
+    if (yeniSurum !== m.version) { yeniSurum = m.version; yeniZaman = Date.now(); return; }   // öbür dosyalar da insin
+    if (Date.now() - yeniZaman < 90000 || calisiyor || sepetCalisiyor || araSayi > 0) return;   // iş sürerken yenilenmez
+    chrome.runtime.reload();
+  } catch { }
+}
+chrome.alarms.onAlarm.addListener(a => { if (a.name === "yokla") surumBak(); });
+// yenilenince kendi açtığımız (sabitlenmiş) depo sekmeleri de bir kez tazelenir ki yeni kod oraya da yüklensin
+chrome.runtime.onInstalled.addListener(async b => {
+  if (b.reason !== "update") return;
+  for (const d of Object.values(DEPO)) { try { for (const t of await chrome.tabs.query({ url: d.desen, pinned: true })) if (!t.active) await chrome.tabs.reload(t.id); } catch { } }
+});
 
 // Hizli dongu basla (tum tanimlar yuklendikten sonra)
 hizliDongu();
