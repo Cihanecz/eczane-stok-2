@@ -1591,6 +1591,7 @@ try {
   if ($HastaKur) { HastaKur; return }
   if ($DepoKur) { DepoKur; return }
   if ($Asama -eq "depo") { AsamaDepo; Log "Bitti."; $script:KOD = 0; return }
+  if ($Asama -eq "oneri") { OneriVeri (Jeton); Log "Bitti."; $script:KOD = 0; return }   # Ne Alalim ozeti (depoya ve Rx ekranina dokunmaz)
   if ($Asama -eq "sepet") { if (SepetKilitAl) { AsamaSepet } else { Log "Sepet döngüsü çalışıyor, atlandı." }; $script:KOD = 0; return }
   if ($Asama -eq "sepetdongu") { SepetDongu; $script:KOD = 0; return }
   if ($Asama -eq "kolay") { AsamaKolay; Log "Bitti."; $script:KOD = 0; return }

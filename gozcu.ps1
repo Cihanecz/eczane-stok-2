@@ -148,6 +148,7 @@ Log "Gözcü başladı"
 $deneme = @{}
 $depoSon = [datetime]::MinValue; $depoAd = ""; $depoN = 0
 $tur = 0
+$ilkSon = [datetime]::MinValue; $ilkN = 0
 while ($true) {
   # 60 sn'lik ana döngü; arada 15 sn'de bir sepet isteklerine bak
   for ($k = 0; $k -lt 4; $k++) { SepetDonguBak; EksikDonguBak; RxAlimBak; Start-Sleep 15 }
@@ -155,6 +156,12 @@ while ($true) {
   OtoGuncelle
   YedekBak
   AksamBak
+  # TEK SEFERLIK: Ne Alalim ozeti ilk kez, depo saatini beklemeden alinir. Alininca oneri-ilk.txt kalir, bir daha calismaz.
+  $ilkD = Join-Path $KOK "oneri-ilk.txt"
+  if (-not (Test-Path $ilkD) -and (Test-Path (Join-Path $KOK "giris.dat"))) {
+    if (Test-Path (Join-Path $KOK ("oneri-" + (Get-Date).ToString("yyyy-MM-dd") + ".txt"))) { Set-Content $ilkD "ok" }
+    elseif ($ilkN -lt 3 -and ((Get-Date) - $ilkSon).TotalMinutes -ge 10) { $ilkN++; $ilkSon = Get-Date; GizliBaslat "-NoProfile -ExecutionPolicy Bypass -File `"$KOK\toplayici.ps1`" -Asama oneri" | Out-Null }
+  }
   # Depolar (Rx'e dokunmaz): depo kaydı (depo.dat) VEYA eklenti-aktif işareti (depo-aktif.txt) varsa GÜNDE 2 KEZ fiyat/MF çek: 08:30 ve 13:30 (bilgisayar kapalıysa açılınca). Başarılıysa toplayıcı işaret dosyası bırakır; olmazsa 30 dk arayla en çok 3 deneme
   $ds = (Get-Date).TimeOfDay.TotalHours; $dilim = if ($ds -ge 13.5) { "OS" } elseif ($ds -ge 8.5) { "SA" } else { "" }
   $dAd = (Get-Date).ToString("yyyy-MM-dd") + "-" + $dilim; if ($dAd -ne $depoAd) { $depoAd = $dAd; $depoN = 0; $depoSon = [datetime]::MinValue }
