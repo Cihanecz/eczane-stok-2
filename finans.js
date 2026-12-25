@@ -2,8 +2,8 @@
    Veri: ayar tablosunda "finans" (tek liste, kayıt kayıt birleştirilir) ve "finans_arsiv" (eski programın tam kaydı).
    Tutarlar kuruş (tam sayı) tutulur. Borcun ödenen kısmı ayrıca saklanmaz, ödemelerden hesaplanır. */
 const FIN = (()=>{
-  let l = [], O = null, yuklu = false, sekme = "odenecek", ara = "", rx = null, rxT = 0, rxHata = "", kolay = null, arsiv = null, gelirAy = null, sonIslem = null, acikAy = new Set(), ayF = null, vurgu = null, tkAy = null, tkGun = null, gdAy = null, sgkF = null, sgkT = 0, sgkHata = "", sonTik = 0, gelirT = 0;
-  const SEKME = [["odenecek","📌 Ödenecekler"],["takvim","📅 Takvim"],["odenen","✅ Ödenenler"],["aylar","📊 Aylar"],["depo","🚚 Depolar"],["sgk","⚖️ SGK ve depo"],["sabit","🔁 Kira, maaş"],["gelir","💵 Gelir"],["firma","🏢 Firmalar"],["kart","💳 Kartlar"],["gecmis","🗂 Geçmiş"]];
+  let l = [], O = null, yuklu = false, sekme = "odenecek", ara = "", rx = null, rxT = 0, rxHata = "", kolay = null, arsiv = null, gelirAy = null, sonIslem = null, acikAy = new Set(), ayF = null, vurgu = null, tkAy = null, tkGun = null, gdAy = null, sgkF = null, sgkT = 0, sgkHata = "", sgkTani = null, kzB = null, kzS = null, gunC = [], satAy = {}, kzHata = "", sonTik = 0, gelirT = 0;
+  const SEKME = [["odenecek","📌 Ödenecekler"],["takvim","📅 Takvim"],["karzarar","📈 Kâr zarar"],["odenen","✅ Ödenenler"],["aylar","📊 Aylar"],["depo","🚚 Depolar"],["sgk","⚖️ SGK ve depo"],["sabit","🔁 Kira, maaş"],["gelir","💵 Gelir"],["firma","🏢 Firmalar"],["kart","💳 Kartlar"],["gecmis","🗂 Geçmiş"]];
   const YONTEM = { havale:"Havale", kredi_karti:"Kredi kartı", nakit:"Nakit", cek:"Çek" };
   const AY = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
   const gunEk = n => n+"'"+(({10:"u",20:"si",30:"u"})[n]||["","i","si","ü","ü","i","sı","si","i","u"][n%10]);
@@ -24,7 +24,7 @@ const FIN = (()=>{
   function acik(){ const o=hesap(); return var_("borc").map(b=>({ b, kalan:b.tutar-(o.get(b.id)||0), odenen:o.get(b.id)||0, g:gunFarki(b.vade) })).filter(x=>x.kalan>0).sort((a,b)=>a.b.vade<b.b.vade?-1:a.b.vade>b.b.vade?1:0); }
   const kaydet = () => arkadaKaydet(O);
   function hazirla(){ if(!O) O = ortak({ ad:"finans", al:()=>l, koy:y=>{ l=y; }, coz:y=>(Array.isArray(y)?y:[]).filter(x=>x && x.id && x.t), paket:()=>l }); }
-  function unut(){ if(O && kirli(O)) return; l=[]; yuklu=false; rx=null; kolay=null; arsiv=null; gelirAy=null; sgkF=null; sonIslem=null; ara=""; if(O) O.baz=null; }
+  function unut(){ if(O && kirli(O)) return; l=[]; yuklu=false; rx=null; kolay=null; arsiv=null; gelirAy=null; sgkF=null; sgkTani=null; gunC=[]; satAy={}; sonIslem=null; ara=""; if(O) O.baz=null; }
 
   /* kira / maaş: yalnız EKLENDİKTEN SONRAKİ günler. Vadesine 30 gün kala borç yazılır; aynı ay iki kez yazılmaz */
   function sonrakiVade(gun){ const b=bugun(), v=gunle(b.slice(0,7),gun); return v>b ? v : gunle(ayEkle(b,1),gun); }
@@ -70,12 +70,27 @@ const FIN = (()=>{
   const ortada = t => +t.slice(8,10)>7 && +t.slice(8,10)<=22;
   const sgkGun = (t,kan) => !kan ? gunle(ayEkle(ayKoy(t),3),15) : ortada(t) ? sonGun(t.slice(0,7)) : gunle(ayEkle(ayKoy(t),1),15);
   const kanYazi = v => { let s; try{ s=JSON.stringify(v); }catch(e){ return false; } return /kan[\s_-]*[uü]r[uü]n/.test(s.toLocaleLowerCase("tr").replace(/ı/g,"i")); };
+  const duzAd = t => String(t||"").toLocaleLowerCase("tr").replace(/ı/g,"i").replace(/ü/g,"u").replace(/ö/g,"o").replace(/ş/g,"s").replace(/ç/g,"c").replace(/ğ/g,"g").replace(/\s+/g," ").trim();
+  const aliciKey = o => { const v=String(o.destinationId||"").replace(/\D/g,""); return v.length>=10?"v"+v:"u"+String(o.destinationTitle||"").toLocaleLowerCase("tr").trim(); };
+  function fatTarih(o){ for(const h of [o.documentIssueDate,o.documentDate,o.receivedDate]){ if(h==null||h==="") continue; const t=String(h), m=t.match(/(\d{4})-(\d\d)-(\d\d)/), n=t.match(/(\d\d)[.\/-](\d\d)[.\/-](\d{4})/); if(m) return m[0]; if(n) return n[3]+"-"+n[2]+"-"+n[1]; const d=new Date(/^\d{12,}$/.test(t)?+t:t); if(!isNaN(d) && d.getFullYear()>2000) return gunStr(d); } return null; }
+  const fatTutar = o => { for(const w of [o.invoiceTotal,o.taxInclusiveAmount,o.payableAmount]){ const k=typeof w==="number"?Math.round(w*100):kurus(w)||0; if(k>0) return k; } return 0; };
   async function sgkOku(){ if(sgkF && Date.now()-sgkT<600000) return false; sgkHata="";
-    try{ const g=await ayarOku("muh_ham_giden"), G=new Map(); if(g) for(const o of JSON.parse(g.deger)){ if(!o || o.isCancelled==1 || o.isCancelled===true || !/sgk|sosyal g[uü]venl/i.test(String(o.destinationTitle||"").toLocaleLowerCase("tr"))) continue;
-        const h=String(o.documentIssueDate||o.documentDate||""), m=h.match(/(\d{4})-(\d\d)-(\d\d)/), n=h.match(/(\d\d)[.\/-](\d\d)[.\/-](\d{4})/), t=m?m[0]:n?n[3]+"-"+n[2]+"-"+n[1]:null, w=o.invoiceTotal??o.taxInclusiveAmount??o.payableAmount, k=typeof w==="number"?Math.round(w*100):kurus(w)||0, id=String(o.documentUuid||o.documentId||o.recordId||"");
-        if(t && k>0 && id) G.set(id,{ id, no:String(o.documentId||""), tarih:t, tutar:k, kanOto:kanYazi(o) }); }
-      sgkF=[...G.values()].sort((a,b)=>a.tarih<b.tarih?1:-1); sgkT=Date.now(); }catch(e){ sgkHata=hataMetni(e); if(!sgkF) sgkF=[]; }
+    try{ const cr=await ayarOku("muh_cari").catch(()=>null), dr=await ayarOku("muh_kopru_durum").catch(()=>null), G=new Map(), A=new Map(), sec=new Set((bul("ayar_sgk")||{}).al||[]); let cari={}, zaman=null, say=0, ilk=null, son=null;
+      try{ cari=cr?JSON.parse(cr.deger):{}; }catch(e){} try{ zaman=dr?JSON.parse(dr.deger).zaman:null; }catch(e){}
+      for(const ad of ["muh_ham_giden","muh_ham_diger","muh_ham_earsiv"]){ if(G.size) break; const g=await ayarOku(ad); if(!g) continue;
+        for(const o of JSON.parse(g.deger)){ if(!o || o.isCancelled==1 || o.isCancelled===true) continue; const t=fatTarih(o), k=fatTutar(o), key=aliciKey(o), id=String(o.documentUuid||o.documentId||o.recordId||"");
+          if(ad==="muh_ham_giden"){ say++; if(t){ if(!ilk||t<ilk) ilk=t; if(!son||t>son) son=t; } }
+          const sgk=/(^|[^a-z])sgk([^a-z]|$)|sosyal guvenlik|medula/.test(duzAd(o.destinationTitle)) || (cari[key]&&cari[key].kategori==="SGK") || sec.has(key);
+          if(sgk){ if(t && k>0 && id) G.set(id,{ id, no:String(o.documentId||""), tarih:t, tutar:k, kanOto:kanYazi(o), key }); }
+          else if(ad!=="muh_ham_earsiv" && o.destinationTitle){ const x=A.get(key)||{ key, ad:String(o.destinationTitle).trim(), n:0, k:0 }; x.n++; x.k+=k; A.set(key,x); } } }
+      sgkF=[...G.values()].sort((a,b)=>a.tarih<b.tarih?1:-1); sgkTani={ say, ilk, son, zaman, alici:[...A.values()].sort((a,b)=>b.k-a.k).slice(0,12) }; sgkT=Date.now(); }catch(e){ sgkHata=hataMetni(e); if(!sgkF) sgkF=[]; }
     return true; }
+  // fatura neden yok: kullanıcının kendi başına çözebileceği şekilde söyler
+  function sgkNeden(){ const T=sgkTani; if(!T || sgkHata) return ""; const by=bugun().slice(0,7), ek=[1,2,3].map(i=>ayEkle(by,-i)).filter(a=>!elleSgk(a) && !sgkF.some(f=>ayKoy(f.tarih)===a)).reverse(), gun=T.zaman?Math.floor((Date.now()-new Date(T.zaman))/86400000):null;
+    if(!ek.length && sgkF.length && !(gun>2)) return "";
+    return `<div class="kart sgk-neden"><b>${ek.length?ek.map(a=>AY[+a.slice(5,7)-1]).join(", ")+" SGK faturası gelmemiş":"Kolaysoft bağlantısı durmuş olabilir"}</b><p class="hkucuk">Kolaysoft'tan bugüne kadar ${T.say} giden fatura geldi${T.ilk?` (${tarih(T.ilk)} – ${tarih(T.son)})`:""}. ${gun===null?"Bağlantı hiç kurulmamış.":"Son bağlantı: "+tarihSaat(T.zaman)+(gun>2?" · "+gun+" gündür bağlanmamış.":".")}</p>
+      <p class="hkucuk"><b>Getirmek için:</b> Kolaysoft eklentisi olan bilgisayarda Kolaysoft'a gir, <b>Giden faturalar</b>'da o ayı seç, SGK faturası ekranda görününce buraya kendiliğinden gelir. Beklemek istemezsen elle yaz:</p><div class="fn-d2">${ek.map(a=>dug("sgk",a,"✏️ "+AY[+a.slice(5,7)-1]+" tutarını yaz","fn-yes")).join("")}</div>
+      ${T.alici.length?`<details class="sgk-det" ${sgkF.length?"":"open"}><summary>Fatura gelmiş ama başka adla mı? Listeden SGK olanı seç</summary><div class="tablo">${T.alici.map(x=>`<div class="fn-s"><div class="fn-ad"><b>${kacis(x.ad)}</b><small>${x.n} fatura</small></div><div class="fn-t"></div><div class="fn-p"><b>${kr(x.k)}</b></div><div class="fn-b">${dug("sgkbu",x.key,"SGK bu")}</div></div>`).join("")}</div></details>`:""}</div>`; }
   const elleSgk = a => { const g=bul("sgk_"+a); return g&&!g.sil?g:null; };
   function sgkListe(){ const gl=new Set(var_("gelir").flatMap(g=>g.sgf||[])); return (sgkF||[]).map(f=>{ const x=bul("sgf_"+f.id)||{}, kan=x.kan===undefined?f.kanOto:x.kan, a=ayKoy(f.tarih);
       return { ...f, kan, a, yok:!!x.yok, sor:!kan && x.kan===undefined && ortada(f.tarih), vade:x.vade||sgkGun(f.tarih,kan), geldi:gl.has(f.id), elle:!kan && !!elleSgk(a) }; }); }
@@ -193,6 +208,27 @@ const FIN = (()=>{
     if(tkGun && tkGun.slice(0,7)===a){ const s=G[tkGun]||[]; h+=`<div class="fn-bas" id="tkDetay"><h2>${tarih(tkGun)}</h2>${dug("borcgun",tkGun,"＋ Bu güne borç ekle","fn-yes")}</div>`+(s.length?`<div class="tablo">${s.map(x=>x.x?borcSatir(x.x):`<div class="fn-s"><div class="fn-ad"><b>${kacis(x.ad)}</b><small>${{plan:"her ay ödenen",ode:"ödendi",krt:"kartın son ödeme günü",gel:x.sg?"SGK'dan beklenen":"gelen para"}[x.c]}</small></div><div class="fn-t"></div><div class="fn-p"><b>${x.k?(x.yon?"+":"")+kr(x.k):""}</b></div><div class="fn-b">${x.p?dug("odemesil",x.p.id,"Geri al"):x.sg?dug("sgkgrup",x.sg,"✓ Para geldi","fn-yes"):x.pl?dug("planode",x.pl,"✓ Ödendi","fn-yes"):""}</div></div>`).join("")}</div>`:bos("Bu günde kayıt yok.")); }
     else h+=bos("Bir güne tıkla, o günün ödemeleri burada açılsın.");
     return h; }
+  /* ---------- kâr zarar: her ay kendi içinde, aralık toplamı üstte ----------
+     Tam ay: ana ekranla aynı aylık ciro/kâr. Yarım ay: gün gün (son 30 gün panelden, öncesi satış kayıtlarından).
+     Gelecek ay toplama KATILMAZ: orada yatacak SGK, eski satışların parasıdır ve o ayların kârında zaten sayılmıştır. */
+  const sonrakiAy1 = a => ayEkle(a,1)+"-01";
+  function gunlukVar(b){ return gunC.length && b>=gunC[0].g; }
+  function kzParca(a,b,e){ const by=bugun().slice(0,7), tam=b===a+"-01" && (e===sonGun(a) || (a===by && e>=bugun()));
+    if(a>by) return { gel:true }; if(tam){ if(gelirAy===null) return { bek:true }; const c=ayCiro(a); return c||{ yok:true }; }
+    const G=gunlukVar(b)?gunC:satAy[a]; if(!G) return { bek:!kzHata, yok:!!kzHata, oku:a }; const L=G.filter(x=>x.g>=b && x.g<=e); return { ciro:L.reduce((t,x)=>t+x.c,0), kar:L.reduce((t,x)=>t+x.k,0) }; }
+  function kzGider(a,b,e,nk){ const sec=(bul("ayar_oz")||{})[nk?"dusN":"dus"]||{}; return [...ayBorc(a).map(x=>({ b:x, v:x.vade, k:x.tutar })),...planli(a).map(p=>({ b:p.r, v:p.vade, k:p.k }))].filter(x=>x.v>=b && x.v<=e).reduce((t,x)=>{ const q=turu(x.b); return t+((sec[q.id]===undefined?(nk||q.dus):sec[q.id])?x.k:0); },0); }
+  function kzAylar(){ const L=[]; for(let a=kzB.slice(0,7);a<=kzS.slice(0,7) && L.length<60;a=ayEkle(a,1)){ const b=a===kzB.slice(0,7)?kzB:a+"-01", e=a===kzS.slice(0,7)?kzS:sonGun(a), p=kzParca(a,b,e), g=kzGider(a,b,e,!!p.gel), sg=p.gel?sgkOdeme().filter(x=>x.vade>=b && x.vade<=e).reduce((t,x)=>t+x.tutar,0):0; L.push({ a,b,e,...p,g,sg, oz:p.gel?sg-g:p.ciro!=null?p.kar-g:null }); } return L; }
+  async function kzOku(){ if(!kzB) return false; kzHata=""; let y=false; for(const x of kzAylar()) if(x.oku && !satAy[x.a]){ try{ const M={}; for(let i=0;i<100000;i+=1000){ const { data, error }=await db.from("satis").select("tarih,top_satis,kar").gte("tarih",x.a+"-01").lt("tarih",sonrakiAy1(x.a)).order("satir_kodu").range(i,i+999); if(error) throw error; for(const r of data){ const g=String(r.tarih).slice(0,10), m=M[g]=M[g]||{ g, c:0, k:0 }; m.c+=Number(r.top_satis||0); m.k+=Number(r.kar||0); } if(data.length<1000) break; }
+        satAy[x.a]=Object.values(M).map(m=>({ g:m.g, c:Math.round(m.c*100), k:Math.round(m.k*100) })); y=true; }catch(e){ kzHata=hataMetni(e); return true; } } return y; }
+  const kzHazir = () => { const b=bugun(), by=b.slice(0,7); return [["buay","Bu ay",by+"-01",b],["gecen","Geçen ay",ayEkle(by,-1)+"-01",sonGun(ayEkle(by,-1))],["uc","Son 3 ay",ayEkle(by,-2)+"-01",b],["alti","Son 6 ay",ayEkle(by,-5)+"-01",b],["yil","Bu yıl",b.slice(0,4)+"-01-01",b]]; };
+  const ek = k => (k<0?"−":"")+kr(Math.abs(k));
+  function cKarzarar(){ if(!kzB){ const h=kzHazir()[2]; kzB=h[2]; kzS=h[3]; } const L=kzAylar(), D=L.filter(x=>x.ciro!=null), Gl=L.filter(x=>x.gel), bek=L.some(x=>x.bek), T=(M,k)=>M.reduce((t,x)=>t+x[k],0), ilk=var_("borc").reduce((m,b)=>!m||b.vade<m?b.vade:m,null), kis=D.filter(x=>ilk && x.e<ilk), oz=T(D,"oz"), yz=v=>bek?"okunuyor…":D.length?v:"—";
+    return `<div class="kz-ust"><label>Başlangıç <input type="date" id="kzB" value="${kzB}"></label><label>Bitiş <input type="date" id="kzS" value="${kzS}"></label><div class="hcipler">${kzHazir().map(h=>`<button type="button" class="hcip ${h[2]===kzB&&h[3]===kzS?"secili":""}" data-fn="kzcip" data-id="${h[0]}">${h[1]}</button>`).join("")}</div></div>`
+      +`<div class="fn-kutular">${kutu("Toplam ciro",yz(kr(T(D,"ciro"))),D.length?D.length+" ay":"")}${kutu("Toplam kâr",yz(ek(T(D,"kar"))),D.length&&T(D,"ciro")?"kâr oranı %"+Math.round(T(D,"kar")/T(D,"ciro")*100):"","yesil")}${kutu("Toplam gider",yz(kr(T(D,"g"))),"kira, maaş, fatura gibi")}${kutu("Toplam öz kazanç",yz(ek(oz)),"kâr − gider",oz<0?"kirmizi":"yesil")}</div>`
+      +(kzHata?bos("Satışlar okunamadı: "+kacis(kzHata)+" "+dug("kztekrar","","Tekrar dene")):"")
+      +`<div class="fn-bas"><h2>Ay ay</h2><span class="hkucuk">her ay yalnız kendi rakamı, sonraki aya devretmez</span></div><div class="tablo kz-t"><div class="kz-s kz-b"><span>Ay</span><span>Ciro</span><span>Kâr</span><span>Gider</span><span>Öz kazanç</span></div>${L.map(x=>{ const yarim=!(x.b===x.a+"-01" && (x.e===sonGun(x.a)||x.e===bugun())), v=k=>x.bek?"…":x.ciro==null?"—":k; return `<div class="kz-s ${x.gel?"kz-gel":""}"><span><b>${ayAd(x.a)}</b><small>${[yarim||x.a===bugun().slice(0,7)?+x.b.slice(8)+"–"+(+x.e.slice(8))+" arası":"",x.gel?"tahmini, toplama katılmaz":"",kis.includes(x)?"o zaman gider yazılmamış":""].filter(Boolean).join(" · ")}</small></span><span data-ad="Ciro">${x.gel?"SGK "+kr(x.sg):v(kr(x.ciro||0))}</span><span data-ad="Kâr">${x.gel?"—":v(ek(x.kar||0))}</span><span data-ad="Gider">${kr(x.g)}</span><span data-ad="Öz kazanç"><b class="${x.oz==null?"":x.oz<0?"fn-kir":"tk-yes"}">${x.oz==null?(x.bek?"…":"—"):ek(x.oz)}</b></span></div>`; }).join("")}</div>`
+      +(Gl.length?`<p class="hkucuk">Gelecek aylarda yatacak SGK, geçmiş satışların parasıdır ve o ayların kârında zaten vardır. İki kez sayılmasın diye üstteki toplama katılmaz.</p>`:"")+(kis.length?`<p class="hkucuk">Gider kayıtları ${ayAd(ilk.slice(0,7))} ayında başlıyor. Ondan önceki ayların öz kazancı, giderler bilinmediği için olduğundan yüksek görünür.</p>`:"")
+      +`<p class="hkucuk">Depo, firma ve kart ödemeleri gidere katılmaz, çünkü ilacın alış parası kârdan zaten düşülmüştür. Neyin düşüleceğini Takvim'in üstündeki düğmelerden değiştirebilirsin.</p>`; }
   /* ---------- aylar: yük + gider dağılımı ---------- */
   function cAylar(){ const by=bugun().slice(0,7), A=acik(), c=(gelirAy||[]).map(x=>({ a:String(x.ay||x.gun).slice(0,7), c:Number(x.ciro||0) })).filter(x=>x.a<by && x.c>0).slice(-3), ort=c.length?Math.round(c.reduce((t,x)=>t+x.c,0)/c.length*100):0;
     const Y=[0,1,2,3,4,5].map(i=>{ const a=ayEkle(by,i), k=A.filter(x=>x.b.vade.slice(0,7)===a || (i===0 && x.b.vade.slice(0,7)<a)).reduce((t,x)=>t+x.kalan,0), p=planli(a).reduce((t,x)=>t+x.k,0), g=sgkTop(a); return { a,k,p,g }; }), en=Math.max(1,ort,...Y.map(y=>y.k+y.p));
@@ -206,7 +242,7 @@ const FIN = (()=>{
   function cSgk(){ if(!sgkF) return `<div class="yukleniyor">SGK faturaları okunuyor…</div>`; const b=bugun(), by=b.slice(0,7), O_=sgkOdeme(), bek=O_.filter(g=>!g.geldi&&g.vade>=b), gec=O_.filter(g=>!g.geldi&&g.vade<b).reverse(), gel=O_.filter(g=>g.geldi).reverse(), yok=sgkListe().filter(f=>f.yok), T=L=>L.reduce((t,g)=>t+g.tutar,0);
     return `<div class="fn-kutular">${kutu("Sıradaki ödeme",bek[0]?kr(T(bek.filter(g=>g.vade===bek[0].vade))):"—",bek[0]?tarih(bek[0].vade)+" · "+gYaz(gunFarki(bek[0].vade)):"","yesil")}${kutu(AY[+by.slice(5,7)-1]+" içinde gelecek",kr(T(bek.filter(g=>g.vade.slice(0,7)===by))),"bugünden ay sonuna")}${kutu("Toplam beklenen",kr(T(bek)),bek.length+" ödeme")}</div>
       <p class="hkucuk">Faturalar Kolaysoft'tan kendiliğinden gelir. Normal fatura: ağustos → 15 kasım. Kan ürünü: ay ortasında kesilen o ayın son günü, ay sonunda kesilen sonraki ayın 15'i. Günü yanlışsa ✏️ ile düzelt.${sgkF.length?" En son gelen fatura: "+tarih(sgkF[0].tarih)+".":""}</p>`
-      + (sgkHata?bos("SGK faturaları okunamadı. "+dug("rx","","Tekrar dene")):!sgkF.length?bos("Kolaysoft'tan SGK faturası gelmemiş. Kolaysoft eklentisi olan bilgisayarda Giden faturalar sayfası açılınca gelir."):"")
+      + (sgkHata?bos("SGK faturaları okunamadı. "+dug("rx","","Tekrar dene")):sgkNeden())
       + bek.map(sgkSatir).join("")
       + (gec.length?`<details class="sgk-det"><summary>Tarihi geçmiş, "geldi" denmemiş: ${gec.length} ödeme, ${kr(T(gec))}</summary>${gec.map(sgkSatir).join("")}</details>`:"") + (gel.length?`<details class="sgk-det"><summary>Gelenler: ${gel.length} ödeme</summary>${gel.map(sgkSatir).join("")}</details>`:"")
       + (yok.length?`<details class="sgk-det"><summary>Hesaba katılmayan: ${yok.length} fatura</summary><div class="tablo">${yok.map(f=>`<div class="fn-s"><div class="fn-ad"><b>${tarih(f.tarih)} faturası</b><small>${kacis(f.no)}</small></div><div class="fn-t"></div><div class="fn-p"><b>${kr(f.tutar)}</b></div><div class="fn-b">${dug("sgkduz",f.id,"✏️")}</div></div>`).join("")}</div></details>`:"")
@@ -225,8 +261,10 @@ const FIN = (()=>{
     if(arsiv===null) h+=`<div class="yukleniyor">Okunuyor…</div>`; else if(!arsiv) h+=bos("Eski yedek yüklenmemiş.");
     else { const L=(arsiv.ham.audit_logs||[]).filter(x=>uyar(x.summary)).sort((a,b)=>a.created_at<b.created_at?1:-1); h+=`<p class="hkucuk">Yedek tarihi ${tarihSaat(arsiv.yedek)} · ${L.length} işlem. Silinmiş kayıtlar ve bildirimler de arşivde saklı, "Yedek indir" ile hepsi iner.</p><div class="tablo">${L.map(x=>`<div class="fn-s fn-ince"><div class="fn-ad">${kacis(x.summary||"")}</div><div class="fn-t">${tarihSaat(x.created_at)}</div></div>`).join("")}</div>`; }
     return h; }
-  const CIZ = { takvim:cTakvim, aylar:cAylar, sgk:cSgk, odenecek:cOdenecek, depo:cDepo, odenen:cOdenen, firma:cFirma, kart:cKart, sabit:cSabit, gelir:cGelir, gecmis:cGecmis };
-  function govde(){ const e=document.getElementById("fnGovde"); if(!e) return; const A=document.getElementById("fnAra"); if(A && A.value!==ara) A.value=ara; if(A) A.style.display=/^(takvim|aylar|sgk)$/.test(sekme)?"none":""; e.innerHTML=CIZ[sekme]();
+  const CIZ = { karzarar:cKarzarar, takvim:cTakvim, aylar:cAylar, sgk:cSgk, odenecek:cOdenecek, depo:cDepo, odenen:cOdenen, firma:cFirma, kart:cKart, sabit:cSabit, gelir:cGelir, gecmis:cGecmis };
+  function govde(){ const e=document.getElementById("fnGovde"); if(!e) return; const A=document.getElementById("fnAra"); if(A && A.value!==ara) A.value=ara; if(A) A.style.display=/^(takvim|aylar|sgk|karzarar)$/.test(sekme)?"none":""; e.innerHTML=CIZ[sekme]();
+    // tarih yazılırken ekran yenilenip imleç kaçmasın: yıl tamamlanınca ve kutudan çıkınca uygulanır
+    if(sekme==="karzarar") for(const id of ["kzB","kzS"]){ const i=document.getElementById(id); if(i) i.onchange=()=>{ const uy=()=>kzSec(document.getElementById("kzB").value,document.getElementById("kzS").value); clearTimeout(i._z); i._z=setTimeout(()=>{ if(i.isConnected && i.value) uy(); },document.activeElement===i?900:0); }; }
     if(vurgu){ const y=e.querySelector(".fn-yeni"); if(y) y.scrollIntoView({ block:"center" }); vurgu=null; }
     document.querySelectorAll("#fnSekme [data-id]").forEach(b=>b.classList.toggle("secili",b.dataset.id===sekme));
     const m=document.getElementById("fnMesaj"); m.innerHTML=sonIslem?`<div class="fn-mesaj">✓ ${kacis(sonIslem.ad)} · ${kr(sonIslem.k)} ödendi olarak yazıldı. ${dug("odemesil",sonIslem.id,"Geri al")}</div>`:""; }
@@ -241,12 +279,14 @@ const FIN = (()=>{
     document.getElementById("fnKok").addEventListener("click", tikla); sekmeVeri();
   }
   async function sekmeVeri(){ const yon=YON, s=sekme;
-    if(/^(sgk|takvim|aylar)$/.test(s)) sgkOku().then(y=>{ if(y && yon===YON && sekme===s && !kilitli() && yuklu) govde(); });
+    if(/^(sgk|takvim|aylar|karzarar)$/.test(s)) sgkOku().then(y=>{ if(y && yon===YON && sekme===s && !kilitli() && yuklu) govde(); });
     if((s==="depo"||s==="sgk") && !(rx && Date.now()-rxT<600000)) await rxOku();
-    else if((s==="gelir"||s==="aylar"||s==="takvim") && (gelirAy===null || Date.now()-gelirT>600000)){ try{
+    else if((s==="gelir"||s==="aylar"||s==="takvim"||s==="karzarar") && (gelirAy===null || Date.now()-gelirT>600000)){ try{
         const ta=ANA && Date.now()-ANA.t<600000, [p,o]=ta && ANA.P ? [ANA.P,ANA.a] : await Promise.all(["panel","ana_ekran"].map(async n=>{ const r=await db.rpc(n); if(r.error) throw r.error; return r.data; }));
         const by=bugun().slice(0,7), L=((p && p.aylik)||[]).slice(); if(o && o.bu_ay_ciro!=null){ const i=L.findIndex(x=>String(x.ay||x.gun).slice(0,7)===by), y={ ...(i<0?{ ay:by+"-01", alis:o.bu_ay_alis||0 }:L[i]), ciro:o.bu_ay_ciro, kar:o.bu_ay_kar }; if(i<0) L.push(y); else L[i]=y; }
-        gelirAy=L; gelirT=Date.now(); }catch(e){ if(gelirAy===null) gelirAy=[]; } }
+        gunC=((p && p.gunluk)||[]).map(x=>({ g:String(x.gun).slice(0,10), c:Math.round(Number(x.ciro||0)*100), k:Math.round(Number(x.kar||0)*100) })).sort((x,y)=>x.g<y.g?-1:1);
+        gelirAy=L; gelirT=Date.now(); }catch(e){ if(gelirAy===null) gelirAy=[]; } if(s==="karzarar") await kzOku(); }
+    else if(s==="karzarar"){ if(!await kzOku()) return; }
     else if(s==="gecmis" && arsiv===null){ try{ const r=await ayarOku("finans_arsiv"); arsiv=r?JSON.parse(r.deger):false; }catch(e){ return; } }
     else return;
     if(yon===YON && sekme===s && !kilitli()) govde(); }
@@ -270,6 +310,7 @@ const FIN = (()=>{
     e.innerHTML=`<div class="an-k ${iyi?"an-iyi":"an-kot"}"><span class="an-y">${iyi?"🥳":"🥺"}</span><b>${iyi?"+":"−"}${kr(k)}</b></div>`+Array.from({length:iyi?14:4},(_,i)=>`<i class="${iyi?"an-p":"an-u"}" style="left:${iyi?6+i*6.6:38+i*8}%;animation-delay:${(i*(iyi?53:140))%600}ms">${iyi?["🪙","✨","💚","🎉"][i%4]:"💸"}</i>`).join("");
     document.body.appendChild(e); setTimeout(()=>e.remove(),2100); }
   function sgkAyar(id,y){ let x=bul("sgf_"+id); if(!x) l.push(x={ id:"sgf_"+id, t:"sgkf" }); for(const k in y) if(y[k]===null) delete x[k]; else x[k]=y[k]; }
+  function kzSec(b,e){ if(!/^20\d\d-\d\d-\d\d$/.test(b) || !/^20\d\d-\d\d-\d\d$/.test(e)) return; if(b>e) [b,e]=[e,b]; kzB=b; kzS=e; kzHata=""; govde(); sekmeVeri(); }
   const silici = x => x ? ()=>{ x.sil=new Date().toISOString(); } : null;
   function borcPen(b0, on){ const b=b0||null, y=b||on||{}, od=b?(hesap().get(b.id)||0):0; pencere(b?"Borcu düzenle":"Borç ekle",[{k:"firma",ad:"Firma",v:firmaAd(y.firma)||y.firmaAd||"",liste:var_("firma").map(f=>f.ad)},{k:"ad",ad:"Açıklama",v:y.ad||""},{k:"tutar",ad:"Tutar (₺)",para:1,v:y.tutar?yaz(y.tutar):""},{k:"vade",ad:"Vade",tur:"date",v:y.vade||bugun(),sart:1},{k:"kat",ad:"Tür",sec:katSec("gider"),v:y.kat||""}],v=>{
       if(!v.firma && !v.ad) return "Firma ya da açıklama yaz."; if(v.tutar<od) return "Bu borcun "+kr(od)+" kısmı ödenmiş, tutar bundan az olamaz.";
@@ -279,6 +320,8 @@ const FIN = (()=>{
   const IS = {
     // henüz yazılmamış kira/maaş erkenden ödenirse önce borç yazılır, sonra ödenir (aynı ay ikinci kez yazılmaz)
     planode(id){ const [r,v]=id.split("|"), p=planli(v.slice(0,7)).find(x=>x.r.id===r && x.vade===v); if(!p) return; const b={ id:"t_"+r+"_"+v, t:"borc", ad:p.r.ad, kat:p.r.kat||null, firma:p.r.firma||null, vade:v, tutar:p.k, tekrar:r, giris:bugun() }, e=bul(b.id); if(e){ delete e.sil; Object.assign(e,b); } else l.push(b); IS.ode(b.id); },
+    sgkbu(k){ let x=bul("ayar_sgk"); if(!x) l.push(x={ id:"ayar_sgk", t:"ayar", al:[] }); x.al=[...new Set([...(x.al||[]),k])]; sgkF=null; kaydet(); govde(); sekmeVeri(); },
+    kzcip(id){ const h=kzHazir().find(x=>x[0]===id); if(h) kzSec(h[2],h[3]); }, kztekrar(){ kzHata=""; govde(); sekmeVeri(); },
     ayf(id){ ayF=id||null; govde(); }, temizle(){ ara=""; govde(); }, ayagit(id){ ayF=id; ara=""; sekme="odenecek"; govde(); },
     tkay(n){ tkAy=n==="0"?bugun().slice(0,7):ayEkle(tkAy,+n); tkGun=n==="0"?bugun():null; govde(); }, tkgun(v){ tkGun=v; govde(); document.getElementById("tkDetay")?.scrollIntoView({ block:"nearest" }); }, borcgun(v){ borcPen(null,{ vade:v }); },
     dus(id){ const g=ozGider(tkAy).L.find(x=>x.id===id); if(!g) return; let x=bul("ayar_oz"); if(!x) l.push(x={ id:"ayar_oz", t:"ayar", dus:{} }); const h=nakitMi(tkAy)?"dusN":"dus"; x[h]={ ...x[h], [id]:!g.dus }; kaydet(); govde(); },
@@ -344,6 +387,8 @@ const FIN = (()=>{
 .fn-hizli{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}.fn-kartlar{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}.fn-sk{display:flex;flex-direction:column;gap:8px}.fn-sk small{font-size:12.5px;color:var(--soluk);display:block}.fn-sk-u{display:flex;align-items:center;gap:10px}.fn-sk-u .fn-ad{flex:1}.fn-sim{font-size:24px}.fn-tut{font-size:24px;font-weight:700}.fn-sk-a{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;flex-wrap:wrap;margin-top:auto}.fn-sk-a .fn-amb{color:var(--amber)}.fn-dur{opacity:.6}
 .tk-ozet{margin-bottom:8px}.tk-dus{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 14px}.tk-dus .hcip{font-size:12.5px;padding:4px 10px}.tk-dus .hcip:not(.secili){color:var(--soluk)}
 .sgk-sag{display:flex;align-items:center;gap:10px}.sgk-det{margin:16px 0}.sgk-det summary{cursor:pointer;color:var(--soluk);font-size:14px;padding:6px 0}.fn-ip .hcip{padding:4px 10px;margin:2px 0}
+.kz-ust{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 14px}.kz-ust label{font-size:14px;color:var(--soluk)}.kz-ust input{font:inherit;color:var(--murekkep);background:var(--giris);border:1px solid var(--cizgi);border-radius:10px;padding:8px 10px;margin-left:6px}.kz-s{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr 1fr;gap:10px;padding:11px 16px;border-top:1px solid var(--cizgi);align-items:center}.kz-s:first-child{border-top:0}.kz-s>span:not(:first-child){text-align:right}.kz-s small{display:block;font-size:12.5px;color:var(--soluk)}.kz-b{font-size:13px;color:var(--soluk)}.kz-gel{opacity:.75}.sgk-neden{margin:0 0 14px;border-color:var(--amber)}.sgk-neden p{margin:8px 0}
+@media(max-width:760px){.kz-b{display:none}.kz-s{grid-template-columns:1fr 1fr}.kz-s>span:first-child{grid-column:1/-1}.kz-s>span:not(:first-child){text-align:left}.kz-s>span[data-ad]::before{content:attr(data-ad);display:block;font-size:12px;color:var(--soluk)}}
 .sg{display:flex;justify-content:space-between;font-size:15px}.sg-f{border-top:1px solid var(--cizgi);padding-top:8px}
 .tk-ust{display:flex;align-items:center;gap:8px;margin:0 0 10px;flex-wrap:wrap}.tk-ust h2{margin:0;font-size:18px;min-width:130px;text-align:center}.tk-oz{margin-left:auto;font-size:14px;color:var(--soluk)}.tk-oz b{color:var(--murekkep)}.tk-oz b.tk-yes{color:var(--yesil)}
 .tk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.tk-b{font-size:12.5px;color:var(--soluk);text-align:center}.tk-g{display:flex;flex-direction:column;gap:3px;min-height:104px;padding:6px;background:var(--yuzey);border:1px solid var(--cizgi);border-radius:12px;cursor:pointer;text-align:left;font:inherit;color:inherit;min-width:0}.tk-g:hover{background:var(--hover)}.tk-n{font-size:13px;font-weight:600}.tk-bug{border-color:var(--yesil)}.tk-bug .tk-n{color:var(--yesil)}.tk-sec{box-shadow:0 0 0 2px var(--yesil)}
