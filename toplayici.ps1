@@ -1254,7 +1254,7 @@ function SepetKilitAl { $script:sKilit = New-Object Threading.Mutex($false, "Glo
 function SepetDongu {
   if (-not (SepetKilitAl)) { Log "Sepet döngüsü zaten çalışıyor."; return }
   $dosya = Join-Path $KOK "toplayici.ps1"; $surum = (Get-Item $dosya).LastWriteTimeUtc
-  $j = $null; $jz = [datetime]::MinValue; $bas = Get-Date; $asYokla = [datetime]::MinValue; $asVar = $true; $hata = 0
+  $j = $null; $jz = [datetime]::MinValue; $bas = Get-Date; $asYokla = [datetime]::MinValue; $asVar = $false; $hata = 0   # Eczane 2: AS oturumu bosuna sicak tutulmaz (bot algilanmasin); yalniz sepete eklerken girilir
   Log "Sepet döngüsü başladı"
   while ($true) {
     try {
@@ -1272,7 +1272,7 @@ function SepetDongu {
       }
       $hata = 0
     } catch { $hata++; Log ("Sepet döngüsü hata: " + $_.Exception.Message); $j = $null; Start-Sleep ([Math]::Min(30, 3 * $hata)) }
-    $h = (Get-Date).Hour; Start-Sleep -Milliseconds $(if ($h -ge 8 -and $h -lt 23) { 1500 } else { 15000 })      # gece seyrek
+    $h = (Get-Date).Hour; Start-Sleep -Milliseconds $(if ($h -ge 8 -and $h -lt 23) { 3000 } else { 15000 })      # gece seyrek
   }
   try { $script:sKilit.ReleaseMutex() } catch { }
 }
@@ -1289,6 +1289,9 @@ function AsamaSepet([string]$j) {
   if (-not $bek.Count -and -not $tekrar.Count) { return }
   $sonuclar = @{}
   foreach ($x in $tekrar) { $sonuclar["$($x.id)"] = $script:islenen["$($x.id)"] }
+  # Uzun süre bekleyip unutulmuş istekler (12 saatten eski) sonradan sepete DÜŞMEZ; hata yazılır, isteyen yeniden ekler
+  foreach ($x in @($bek | Where-Object { $_.tip -ne "ara" })) { $yas = 999; try { $yas = ((Get-Date) - [datetime]$x.zaman).TotalHours } catch { }; if ($yas -gt 12) { $sonuclar["$($x.id)"] = @{ tamam = $false; mesaj = "istek eski kaldı, eklenmedi. Gerekiyorsa yeniden ekleyin" } } }
+  $bek = @($bek | Where-Object { -not $sonuclar.ContainsKey("$($_.id)") })
   # "Depolarda ara" istekleri (sitedeki arama): önce bunlar, hızlı cevap beklenir
   foreach ($a in @($bek | Where-Object { $_.tip -eq "ara" })) {
     $yas = 0; try { $yas = ((Get-Date) - [datetime]$a.zaman).TotalMinutes } catch { }
@@ -1513,6 +1516,8 @@ function OneriVeri([string]$j) {
 function AsamaDepo {
   $dSaat = (Get-Date).TimeOfDay.TotalHours; $cekimIsaret = if ($dSaat -ge 13.5) { "OS" } elseif ($dSaat -ge 8.5) { "SA" } else { "" }
   if ($cekimIsaret) { $cekimIsaret = Join-Path $KOK ("depo-cekim-{0}-{1}.txt" -f (Get-Date -Format "yyyy-MM-dd"), $cekimIsaret) }
+  # Eczane 2'de bu aşamayı saat başı görev çağırır: depolar yine GÜNDE 2 KEZ okunur (08:30 ve 13:30 dilimi), alınan dilim yinelenmez
+  if (-not $cekimIsaret -or (Test-Path $cekimIsaret)) { Log "Depo: bu dilim alındı ya da saati gelmedi, atlandı."; return }
   $ay = DepoAyarOku; if (-not $ay.Count) { Log "Depo hesabı kayıtlı değil — eklenti (açık/girişli depo sekmeleri) üzerinden denenecek. Kalıcı oturum için: toplayici.ps1 -DepoKur" }
   $j = Jeton
   try { OneriVeri $j } catch { Log ("Ne Alalım özeti alınamadı: " + $_.Exception.Message) }
