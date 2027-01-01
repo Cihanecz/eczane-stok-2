@@ -332,7 +332,18 @@ const FIN = (()=>{
       silici(x), f=>{ const t=y==="altin"?f.elements.tur.value:y, m=kurus(f.elements.mik.value); return m?"Yazılacak: <b>"+(f.elements.yon.value==="1"?"+":"−")+yatYaz(t,m)+"</b>"+(y==="altin"?" "+kacis(yatAd(t)):""):""; }); }
   // toplam, eskisinden yenisine sayarak çıkar; ekran bu sırada yenilenirse doğru rakam zaten yazılıdır
   function yatSay(y,once){ const e=document.querySelector('#fnKok [data-say="'+y+'"]'), son=yatTop(y)[0]; if(!e || once===son || matchMedia("(prefers-reduced-motion:reduce)").matches) return; const bas=performance.now(), yz=e.textContent, tam=!(once%100)&&!(son%100), ad=z=>{ if(!e.isConnected) return; const p=Math.min(1,(z-bas)/900), m=Math.round(once+(son-once)*(1-Math.pow(1-p,3))); if(p>=1){ e.textContent=yz; return; } e.textContent=yatS(tam?Math.round(m/100)*100:m); requestAnimationFrame(ad); }; requestAnimationFrame(ad); }
-  function yatAnim(t,yn,m){ if(!document.getElementById("fnKok")) return; const r=ykucuk(t); ustune("fnYat",'<div class="ya-k yt-c-'+(ALTIN[t]?"altin":t)+'"><div class="ya-r">'+r+"</div><b>"+(yn>0?"+":"−")+yatYaz(t,m)+"</b><span>"+kacis(yatAd(t))+(yn>0?" eklendi 💛":" çıktı")+"</span></div>"+Array.from({length:yn>0?16:7},(_,i)=>'<i class="'+(yn>0?"ya-d":"ya-u")+'" style="left:'+(yn>0?2+i*6.1:22+i*8)+"%;width:"+(34+i*13%26)+"px;animation-delay:"+(i*347%800)+'ms">'+r+"</i>").join(""),2500); }
+  /* ekleme sesi: dosya yok, tarayıcı üretir. altın = şıngırdayan sikkeler, dolar = sayılan banknot + yazarkasa, euro = banknot + yükselen çınlama. Ses açılamazsa sessizce geçilir */
+  let yatAC=null;
+  function yatSesCiz(c,cikis,t){ const t0=c.currentTime+.03, ana=c.createGain(); ana.gain.value=.5; const sk=c.createDynamicsCompressor(); ana.connect(sk); sk.connect(cikis);
+    const can=(an,f,g,sure,P)=>P.forEach(([k,a])=>{ const o=c.createOscillator(), v=c.createGain(); o.frequency.value=f*k; v.gain.setValueAtTime(.0001,t0+an); v.gain.exponentialRampToValueAtTime(g*a,t0+an+.003); v.gain.exponentialRampToValueAtTime(.0001,t0+an+sure/Math.sqrt(k)); o.connect(v); v.connect(ana); o.start(t0+an); o.stop(t0+an+sure+.05); });
+    const SIK=[[1,1],[1.51,.6],[2.32,.45],[3.17,.25],[4.2,.12]], ZIL=[[1,1],[2,.5],[3.01,.3],[4.15,.15]];
+    const g=c.createBuffer(1,Math.round(c.sampleRate*.1),c.sampleRate), d=g.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+    const kagit=(an,f,s)=>{ const n=c.createBufferSource(), b=c.createBiquadFilter(), v=c.createGain(); n.buffer=g; b.type="bandpass"; b.frequency.value=f; b.Q.value=.8; v.gain.setValueAtTime(.0001,t0+an); v.gain.exponentialRampToValueAtTime(s,t0+an+.008); v.gain.exponentialRampToValueAtTime(.0001,t0+an+.06); n.connect(b); b.connect(v); v.connect(ana); n.start(t0+an); n.stop(t0+an+.08); };
+    if(ALTIN[t]){ [[0,2350],[.11,2790],[.2,2510],[.33,3130],[.43,2640],[.58,2960],[.76,2430],[.98,3320]].forEach(([an,f],i)=>can(an,f,.2-i*.012,.55,SIK)); can(1.12,1568,.13,1.1,ZIL); }
+    else if(t==="dolar"){ for(let i=0;i<9;i++) kagit(i*.062,2600+i%3*500,.5); can(.64,1760,.2,.35,ZIL); can(.76,2217,.24,1.2,ZIL); }
+    else { for(let i=0;i<5;i++) kagit(i*.07,3200+i%2*600,.42); [[.42,1047],[.54,1319],[.66,1568],[.8,2093]].forEach(([an,f],i)=>can(an,f,.17,i===3?1.2:.5,ZIL)); can(.84,3100,.06,.5,SIK); } }
+  function yatSes(t){ try{ const A=window.AudioContext||window.webkitAudioContext; if(!A) return; yatAC=yatAC||new A(); const cal=()=>yatSesCiz(yatAC,yatAC.destination,t); if(yatAC.state==="running") cal(); else yatAC.resume().then(cal,()=>{}); }catch(e){} }
+  function yatAnim(t,yn,m){ if(!document.getElementById("fnKok")) return; if(yn>0) yatSes(t); const r=ykucuk(t); ustune("fnYat",'<div class="ya-k yt-c-'+(ALTIN[t]?"altin":t)+'"><div class="ya-r">'+r+"</div><b>"+(yn>0?"+":"−")+yatYaz(t,m)+"</b><span>"+kacis(yatAd(t))+(yn>0?" eklendi 💛":" çıktı")+"</span></div>"+Array.from({length:yn>0?16:7},(_,i)=>'<i class="'+(yn>0?"ya-d":"ya-u")+'" style="left:'+(yn>0?2+i*6.1:22+i*8)+"%;width:"+(34+i*13%26)+"px;animation-delay:"+(i*347%800)+'ms">'+r+"</i>").join(""),2500); }
   const CIZ = { yatirim:cYatirim, karzarar:cKarzarar, takvim:cTakvim, aylar:cAylar, sgk:cSgk, odenecek:cOdenecek, depo:cDepo, odenen:cOdenen, firma:cFirma, kart:cKart, sabit:cSabit, gelir:cGelir, gecmis:cGecmis };
   function govde(){ const e=document.getElementById("fnGovde"); if(!e) return; const A=document.getElementById("fnAra"); if(A && A.value!==ara) A.value=ara; if(A) A.style.display=/^(takvim|aylar|sgk|karzarar|yatirim)$/.test(sekme)?"none":""; e.innerHTML=CIZ[sekme](); saksi();
     // tarih yazılırken ekran yenilenip imleç kaçmasın: yıl tamamlanınca ve kutudan çıkınca uygulanır
@@ -572,5 +583,5 @@ const FIN = (()=>{
       if(tekrarUret()) kaydet(); if(yon!==YON) return; if(ilk) ciz(); else if(JSON.stringify(l)!==once && !document.getElementById("fnPerde")){ const s=document.activeElement, a=s && s.id==="fnAra"; if(a) govde(); else ciz(); }
     }catch(e){ if(yon===YON && !yuklu) hataGoster(e); }
   }
-  return { sayfa, unut, anaKutu, _:{ sgkGun, sgkListe, sgkOdeme, cevir, yukle, kurus, liste:()=>l, acik, tekrarUret } };
+  return { sayfa, unut, anaKutu, _:{ sgkGun, sgkListe, sgkOdeme, cevir, yukle, kurus, yatSesCiz, liste:()=>l, acik, tekrarUret } };
 })();
